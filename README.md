@@ -1,8 +1,8 @@
 # Micro-PubSub
 
-这是我用 i.MX6ULL（Linux）和 STM32F407（FreeRTOS）做的一套板间通信中间件。Linux 发控制命令和固件，STM32 执行命令、采集温度，再把状态和日志发回 Linux。
+Micro-PubSub 是一套面向 i.MX6ULL（Linux）和 STM32F407（FreeRTOS）的板间发布订阅中间件。两块板通过 SPI 交换控制命令、设备状态、温度和日志，Linux 也可通过这条链路升级 STM32 固件。
 
-我做这套中间件，是想让控制、采集和升级共用一条 SPI 链路。比如控制 LED 时，Linux 只管发 `control/led`，STM32 点灯后发回 `state/led`。各个业务按 Topic 收发消息，SPI 握手、校验和重传由传输层处理。
+业务按 Topic 收发消息，SPI 握手、校验和重传由传输层处理。以 LED 控制为例，Linux 发布 `control/led`，STM32 执行后通过 `state/led` 回传实际状态。
 
 ```text
 i.MX6ULL / Linux           SPI 全双工 + GPIO 握手         STM32F407 / FreeRTOS
@@ -12,16 +12,16 @@ i.MX6ULL / Linux           SPI 全双工 + GPIO 握手         STM32F407 / FreeR
 
 ## 实现
 
-- 我把 SPI 传输分成两段。先交换链路头拿到长度，再传业务帧。每段都等 STM32 配好 DMA、拉起 READY，Linux 才开始打时钟。[SPI 握手](docs/link_header.md)
-- 我用 Topic 做路由，按 QoS 分队列。消息放在固定块内存池里，任务之间传句柄，最后一个持有者释放引用后再回收。句柄里的代数用来识别已经失效的句柄。[Topic 表](docs/topic_catalog.md) / [消息池](docs/message_ownership.md)
-- 传输层用 CRC 校验帧，靠序号匹配 ACK。等不到 ACK 就用原序号重发，接收端遇到已处理的帧只补发 ACK。[重传和去重](docs/reliability.md)
+- SPI 先交换链路头，再按长度交换业务帧。每个阶段由 STM32 配好 DMA 并拉高 READY，Linux 收到就绪信号后提供时钟。[SPI 握手](docs/link_header.md)
+- Router 按 Topic 分发消息，并根据 QoS 选择队列。任务间通过句柄传递固定块内存池中的消息，引用计数归零后回收，代数用于识别失效句柄。[Topic 表](docs/topic_catalog.md) / [消息池](docs/message_ownership.md)
+- 传输层用 CRC 校验帧，靠序号匹配 ACK。可靠消息等不到 ACK 时使用原序号重发，接收端对重复帧只补发 ACK。[重传和去重](docs/reliability.md)
 - 升级时，Linux 发一块固件，等 STM32 确认写入进度再发下一块。STM32 把镜像写到另一槽，校验通过后记录待启动版本。重启后 Bootloader 先启动候选槽，新应用完成基本启动检查后写入确认。[A/B OTA](docs/p5_ota.md)
 
-## 上板结果
+## 实机验证
 
-我把两块板连起来跑了约 5 分钟，Linux 能控制 LED，也收到了 LED 状态和 301 条温度数据。[双板运行记录](docs/p4_validation_2026-10-07.md#最终正式版本运行)
+双板连续运行约 5 分钟。Linux 完成 LED 控制，收到 1 条 LED 状态和 301 条温度消息。[双板运行记录](docs/p4_validation_2026-10-07.md#最终正式版本运行)
 
-另外跑了一次完整升级，从 A 槽版本 2 切到 B 槽版本 3。重启后 B 槽应用完成启动确认，Linux 发送程序正常退出。[升级记录](docs/p5_validation_2026-11-11.md)
+实机完成一次 A/B 升级，从 A 槽版本 2 切到 B 槽版本 3。重启后 B 槽应用完成启动确认，Linux 发送程序正常退出。[升级记录](docs/p5_validation_2026-11-11.md)
 
 ## 代码入口
 
@@ -73,7 +73,7 @@ chmod +x /tmp/mps_linux_app
 /tmp/mps_linux_app --ota /tmp/app_b.bin 3 2026111103
 ```
 
-这里用 B 槽镜像举例。实际升级时，镜像要按另一槽的地址链接，版本要高于当前确认版本，每次换一个升级编号。[镜像怎么编译和发送](docs/p5_ota.md)
+命令以 B 槽镜像为例。镜像需按非运行槽的地址链接，版本需高于已确认版本，每次升级使用新编号。[镜像怎么编译和发送](docs/p5_ota.md)
 
 ## 设计文档
 
