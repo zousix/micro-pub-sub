@@ -1,0 +1,19 @@
+#include "imx6ull-14x14-emmc-4.3-480x272-c.dts"
+
+/* Micro-PubSub: ECSPI3 master connected to the STM32F407 SPI2 slave. */
+&ecspi3 {
+	cs-gpios = <&gpio1 20 GPIO_ACTIVE_LOW>;
+};
+
+&spidev {
+	compatible = "rohm,dh2228fv";
+	spi-max-frequency = <100000>;
+};
+
+/* Reuse PWM1's active pinctrl group to mux GP8/GP9 as handshake GPIOs. */
+&pinctrl_pwm1 {
+	fsl,pins = <
+		MX6UL_PAD_GPIO1_IO08__GPIO1_IO08 0x13059
+		MX6UL_PAD_GPIO1_IO09__GPIO1_IO09 0x13059
+	>;
+};

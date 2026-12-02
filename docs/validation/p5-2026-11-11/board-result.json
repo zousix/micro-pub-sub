@@ -1,0 +1,16 @@
+{
+  "real_ota_passed": true,
+  "linux_exit_code": 0,
+  "session_id": 2026111103,
+  "running_app": "B",
+  "vtor": "0x08040000",
+  "transport_breakpoint": "0x080456d8",
+  "record_sequence": 4,
+  "confirmed_slot": "B",
+  "pending_slot": "NONE",
+  "trial_started": false,
+  "image_size": 54836,
+  "image_crc32": "BD0D2B39",
+  "image_version": 3,
+  "flash_sha256": "b43366770ac8bac4a223501f72041c52acdcfd83567dbce65a636e1569ba7d82"
+}

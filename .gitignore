@@ -1,0 +1,23 @@
+# CMake build directories
+build/
+build-*/
+cmake-build-*/
+
+# Compiler output
+*.o
+*.a
+*.so
+*.exe
+
+# Editors
+.vscode/
+.idea/
+*.swp
+
+# STM32CubeIDE local workspace and build output
+**/.metadata/
+**/Debug/
+*.launch
+
+# CMake tools
+compile_commands.json

@@ -1,0 +1,15 @@
+OTA发送失败: Operation canceled
+OTA失败，错误码：6
+OTA发送失败: Input/output error
+OTA发送失败: Connection timed out
+STM32 checks: version, foreign session, cancel, erase/write, offset, CRC, vectors, record failure, timeout, reconnect, backpressure PASS
+固件校验及启动记录保存成功
+software pair: size=600 mode=0 PASS (Linux pool references=0)
+固件校验及启动记录保存成功
+software pair: size=248 mode=0 PASS (Linux pool references=0)
+固件校验及启动记录保存成功
+software pair: size=131072 mode=0 PASS (Linux pool references=0)
+software pair: size=600 mode=1 PASS (Linux pool references=0)
+software pair: size=600 mode=2 PASS (Linux pool references=0)
+software pair: size=600 mode=3 PASS (Linux pool references=0)
+ALL SOFTWARE VALIDATION PASSED; no hardware accessed
