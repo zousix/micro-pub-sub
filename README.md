@@ -1,10 +1,8 @@
 # Micro-PubSub
 
-**连接 Linux 应用和 STM32 实时任务的轻量级发布订阅中间件。** 项目运行在 i.MX6ULL（Linux）和 STM32F407（FreeRTOS）上，用一条 SPI 链路支持控制下发、状态回传、温度和日志上报，以及 STM32 固件升级。
+这是我用 i.MX6ULL（Linux）和 STM32F407（FreeRTOS）做的一套板间通信中间件。Linux 发控制命令和固件，STM32 执行命令、采集温度，再把状态和日志发回 Linux。
 
-## 项目解决的问题
-
-双板系统里，控制、采集和升级都要共享同一条通信链路。Micro-PubSub 给业务提供统一的 Topic 发布与订阅接口。以 LED 控制为例，Linux 发布 `control/led`，STM32 执行后发布 `state/led`。温度和日志业务也走同一套路由和传输接口，SPI、DMA 和 GPIO 握手由传输层管理。
+我做这套中间件，是想让控制、采集和升级共用一条 SPI 链路。比如控制 LED 时，Linux 只管发 `control/led`，STM32 点灯后发回 `state/led`。各个业务按 Topic 收发消息，SPI 握手、校验和重传由传输层处理。
 
 ```text
 i.MX6ULL / Linux           SPI 全双工 + GPIO 握手         STM32F407 / FreeRTOS
@@ -12,17 +10,18 @@ i.MX6ULL / Linux           SPI 全双工 + GPIO 握手         STM32F407 / FreeR
 订阅状态、温度和日志             ←─────────────────      发布状态、温度和日志
 ```
 
-## 核心设计
+## 实现
 
-- **消息路由与资源管理**　按 Topic 分发，通过 QoS 队列区分可靠消息与尽力而为消息。使用固定块内存池、带代数的句柄和引用计数管理消息，任务间通过队列移交句柄。[Topic 目录](docs/topic_catalog.md) · [消息生命周期](docs/message_ownership.md)
-- **SPI 两阶段握手**　Linux 作为主机先交换链路头，再按长度交换业务帧。STM32 每一阶段都在准备好 DMA 收发后通过 GPIO 通知 Linux，由 Linux 提供 SPI 时钟。[链路头与两阶段交换](docs/link_header.md)
-- **可靠传输**　用 CRC 检测传输损坏，用序号和 ACK 匹配确认，超时后以同一序号重传。接收端识别重复帧后重新确认，避免重复投递给业务任务。[确认、重传与去重](docs/reliability.md)
-- **A/B 固件升级**　Linux 分块发送固件，收到写入进度确认后继续发送。STM32 将固件写入非运行槽并进行整包校验，再提交待试运行记录。重启后由 Bootloader 选择候选槽，新应用完成基本启动检查后确认该版本。[升级流程和使用说明](docs/p5_ota.md)
+- 我把 SPI 传输分成两段。先交换链路头拿到长度，再传业务帧。每段都等 STM32 配好 DMA、拉起 READY，Linux 才开始打时钟。[SPI 握手](docs/link_header.md)
+- 我用 Topic 做路由，按 QoS 分队列。消息放在固定块内存池里，任务之间传句柄，最后一个持有者释放引用后再回收。句柄里的代数用来识别已经失效的句柄。[Topic 表](docs/topic_catalog.md) / [消息池](docs/message_ownership.md)
+- 传输层用 CRC 校验帧，靠序号匹配 ACK。等不到 ACK 就用原序号重发，接收端遇到已处理的帧只补发 ACK。[重传和去重](docs/reliability.md)
+- 升级时，Linux 发一块固件，等 STM32 确认写入进度再发下一块。STM32 把镜像写到另一槽，校验通过后记录待启动版本。重启后 Bootloader 先启动候选槽，新应用完成基本启动检查后写入确认。[A/B OTA](docs/p5_ota.md)
 
-## 实机验证
+## 上板结果
 
-- **控制与遥测**　正式程序在双板上运行约 5 分钟，完成 LED 控制与状态回传，收到 301 条温度消息。[双板业务验证记录](docs/p4_validation_2026-10-07.md#最终正式版本运行)
-- **固件升级**　i.MX6ULL 向 STM32 发送固件，实机从 A 槽版本 2 升级到 B 槽版本 3。重启后新应用完成基本启动确认，Linux 发送程序以退出码 0 结束。[A/B OTA 验证记录](docs/p5_validation_2026-11-11.md)
+我把两块板连起来跑了约 5 分钟，Linux 能控制 LED，也收到了 LED 状态和 301 条温度数据。[双板运行记录](docs/p4_validation_2026-10-07.md#最终正式版本运行)
+
+另外跑了一次完整升级，从 A 槽版本 2 切到 B 槽版本 3。重启后 B 槽应用完成启动确认，Linux 发送程序正常退出。[升级记录](docs/p5_validation_2026-11-11.md)
 
 ## 代码入口
 
@@ -36,7 +35,7 @@ i.MX6ULL / Linux           SPI 全双工 + GPIO 握手         STM32F407 / FreeR
 
 ## 构建和测试
 
-在安装 CMake 和 GCC 的环境中，从仓库根目录运行。PC 测试无需连接开发板。
+PC 上装好 CMake 和 GCC 就能跑这部分测试，不用接板。
 
 ```sh
 cmake -S . -B build
@@ -44,11 +43,11 @@ cmake --build build
 ctest --test-dir build --output-on-failure
 ```
 
-Phase 1 的历史 PC 测试为 `10/10` 通过，ASan/UBSan 通过，核心行覆盖率为 99.09%。P5 实机升级另有独立验证记录，列出了交叉编译、软件模拟和实机结果及覆盖范围。
+Phase 1 跑过 10 项 PC 测试，全部通过。该阶段的 ASan 和 UBSan 检查也通过，核心模块行覆盖率为 99.09%。
 
 ## Linux 上板与运行
 
-在项目根目录交叉编译：
+从仓库根目录交叉编译。
 
 ```sh
 cmake -S platform/linux_spi_test -B build-linux-spi-arm \
@@ -57,7 +56,7 @@ cmake -S platform/linux_spi_test -B build-linux-spi-arm \
 cmake --build build-linux-spi-arm --target mps_linux_app --parallel
 ```
 
-ARM产物为 `build-linux-spi-arm/mps_linux_app`。板级联调和测试配置见 [Phase 3 板级记录](docs/phase3_benchmark.md)。STM32须运行当前Router固件。部署运行：
+STM32 先烧好本仓库的应用固件，再把 Linux 程序拷到 i.MX6ULL 上运行。[接线和板级配置](docs/phase3_benchmark.md)
 
 ```sh
 scp build-linux-spi-arm/mps_linux_app imx6ull:/tmp/mps_linux_app
@@ -66,15 +65,15 @@ chmod +x /tmp/mps_linux_app
 /tmp/mps_linux_app
 ```
 
-不带参数时，Application发布开灯命令并接收LED、温度和日志；Ctrl+C结束程序，main也会检测工作线程异常并清理。
+不带参数启动会发一条开灯命令，随后接收 LED 状态、温度和日志。按 Ctrl+C 退出。
 
-OTA启动格式：
+### 发固件
 
 ```sh
 /tmp/mps_linux_app --ota /tmp/app_b.bin 3 2026111103
 ```
 
-版本和编号是示例值，须对应实际待升级固件和新的会话。若目标板已确认 B 槽版本 3，下一次升级应选择按 A 槽地址链接且版本更高的固件。发送端自动计算文件大小和CRC32，逐块等写入确认，end后等Success，再完成最后ACK并退出。详细步骤见 [P5 OTA说明](docs/p5_ota.md)。
+这里用 B 槽镜像举例。实际升级时，镜像要按另一槽的地址链接，版本要高于当前确认版本，每次换一个升级编号。[镜像怎么编译和发送](docs/p5_ota.md)
 
 ## 设计文档
 
